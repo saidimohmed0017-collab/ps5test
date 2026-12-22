@@ -1,0 +1,33 @@
+// Original source pictures/audio only, restricted to source 00:00–00:15.
+// One decoder; the two recorded menu actions advance the source timeline.
+const video=document.querySelector('video'),held=document.querySelector('#held-frame'),stage=document.querySelector('#stage'),controls=document.querySelector('#controls');
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const compatible=ios||!video.canPlayType('video/mp4; codecs="av01.0.09M.08, opus"');
+const url=compatible?'videos/compatibility.mp4':'videos/original.mp4';
+const music=new Audio(),click=new Audio(),state={screen:'opening',mode:'preparing',disposed:false,sourceTime:1.8};
+const stats={codec:compatible?'H264/AAC':'original AV1/Opus',errors:[],waits:[],presented:0,firstFrame:null};
+const graph={start:1.8,main:9.9,worlds:12.5,end:15,analyzedInterval:[0,15]};
+const images=new Map();let frameTicket=0,padTicket=0,padA=false,padB=false,padStart=false,unlocked=false,busy=false,coveredStyle=null;
+const abort=new AbortController();
+function preload(name){if(images.has(name))return;const im=new Image();im.src='frames/'+name+'.png';im.decode().catch(()=>{});images.set(name,im);}
+preload('main');preload('worlds');preload('end');
+function cover(){if(parent===window||window.frameElement?.id!=='browser-game')return;coveredStyle=document.createElement('style');coveredStyle.textContent='body:has(>iframe#browser-game[src*="/simulations/minecraft/"]:not([hidden]):not([style*="opacity: 0"]))>#app{content-visibility:hidden}';parent.document.head.append(coveredStyle);}
+cover();
+function unlockAudio(trusted=false){if(ios&&!trusted&&!navigator.userActivation?.isActive)return;unlocked=true;video.muted=false;if(video.paused&&state.mode==='playing')video.play().catch(()=>{});}
+function wait(event){return new Promise((resolve,reject)=>{const done=()=>{clean();resolve();},fail=()=>{clean();reject(new Error(video.error?.message||'Media '+event+' timeout'));},cancel=()=>{clean();reject(new DOMException('Disposed','AbortError'));},clean=()=>{clearTimeout(timer);video.removeEventListener(event,done);video.removeEventListener('error',fail);abort.signal.removeEventListener('abort',cancel);};const timer=setTimeout(fail,20000);video.addEventListener(event,done,{once:true});video.addEventListener('error',fail,{once:true});abort.signal.addEventListener('abort',cancel,{once:true});});}
+function button(label,box,action){const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',label);const[x,y,w,h]=box;Object.assign(b.style,{left:x+'%',top:y+'%',width:w+'%',height:h+'%'});b.addEventListener('click',()=>input(action));controls.append(b);}
+function hold(screen){video.pause();state.screen=screen;state.mode='state';state.sourceTime=screen==='end'?15:graph[screen];held.src='frames/'+screen+'.png';held.hidden=false;controls.replaceChildren();if(screen==='main')button('Play',[34.6,40,30.8,11.1],'confirm');if(screen==='worlds'){button('Create new world',[71.2,20.7,26.6,8.8],'confirm');button('Back',[0,94,13,6],'back');}}
+async function playAt(time){if(busy||state.disposed)return;busy=true;controls.replaceChildren();try{if(Math.abs(video.currentTime-time)>.035){const ready=wait('seeked');video.currentTime=time;await ready;}state.mode='playing';state.sourceTime=time;video.muted=!unlocked;try{await video.play();}catch(e){if(e.name!=='NotAllowedError')throw e;video.muted=true;await video.play();}}catch(e){if(e.name!=='AbortError')stats.errors.push(String(e));}finally{busy=false;}}
+function frame(_now,m){if(state.disposed)return;stats.presented++;if(state.mode==='playing'){stats.firstFrame??=performance.now();state.sourceTime=m.mediaTime;held.hidden=true;if(state.screen==='opening'&&m.mediaTime>=graph.main-0.001)hold('main');else if(state.screen==='main-to-worlds'&&m.mediaTime>=graph.worlds-0.001)hold('worlds');else if(state.screen==='worlds-to-create'&&m.mediaTime>=graph.end-0.001)hold('end');}frameTicket=video.requestVideoFrameCallback?.(frame);}
+function fullscreen(){if(document.fullscreenElement)document.exitFullscreen?.();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});else video.webkitEnterFullscreen?.();}
+function input(action){if(state.disposed)return;if(action==='fullscreen')return fullscreen();if(state.mode!=='state')return;if(action==='confirm'&&state.screen==='main'){state.screen='main-to-worlds';playAt(graph.main);}else if(action==='confirm'&&state.screen==='worlds'){state.screen='worlds-to-create';playAt(graph.worlds);}else if(action==='back'&&state.screen==='worlds')hold('main');}
+function keys(e){if(['Home','F1','Backquote'].includes(e.code))return;unlockAudio(e.isTrusted);const action={Enter:'confirm',Space:'confirm',Escape:'back',Backspace:'back',KeyF:'fullscreen'}[e.code];if(action){e.preventDefault();if(!e.repeat)input(action);}}
+stage.addEventListener('pointerdown',e=>unlockAudio(e.isTrusted),{passive:true,signal:abort.signal});stage.addEventListener('dblclick',fullscreen,{signal:abort.signal});window.addEventListener('keydown',keys,{signal:abort.signal});
+function pads(){if(state.disposed)return;const p=navigator.getGamepads?.()?.find(Boolean),a=!!p?.buttons[0]?.pressed,b=!!p?.buttons[1]?.pressed,start=!!p?.buttons[9]?.pressed;if(a&&!padA){unlockAudio();input('confirm');}if(b&&!padB)input('back');if(start&&!padStart)fullscreen();padA=a;padB=b;padStart=start;padTicket=requestAnimationFrame(pads);}
+video.addEventListener('waiting',()=>stats.waits.push({time:video.currentTime,at:performance.now()}),{signal:abort.signal});video.addEventListener('error',()=>{if(!state.disposed)stats.errors.push(video.error?.message||'Media error');},{signal:abort.signal});video.addEventListener('ended',()=>hold('end'),{signal:abort.signal});
+if(!video.requestVideoFrameCallback)video.addEventListener('timeupdate',()=>frame(performance.now(),{mediaTime:video.currentTime}),{signal:abort.signal});
+function dispose(){if(state.disposed)return;state.disposed=true;abort.abort();cancelAnimationFrame(padTicket);video.cancelVideoFrameCallback?.(frameTicket);coveredStyle?.remove();video.pause();video.removeAttribute('src');video.load();controls.replaceChildren();images.clear();}
+window.addEventListener('pagehide',dispose,{once:true});
+window.simulation={video,music,click,state,stats,stage,graph,input,unlockAudio,fullscreen,dispose,destroy:dispose,get screen(){return state.screen;},get mode(){return state.mode;}};
+frameTicket=video.requestVideoFrameCallback?.(frame);padTicket=requestAnimationFrame(pads);
+try{const ready=wait('loadedmetadata');video.src=url;video.load();await ready;await playAt(graph.start);}catch(e){if(e.name!=='AbortError')stats.errors.push(String(e));}
