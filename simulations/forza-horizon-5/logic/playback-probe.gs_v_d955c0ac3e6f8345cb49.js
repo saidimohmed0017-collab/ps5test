@@ -1,6 +1,0 @@
-// Measurement only: bounded frame telemetry, no visible interface or playback changes.
-const videos=[...document.querySelectorAll('video')], history=[];let callbacks=0,raf=0,longMs=0;let t=performance.now();
-for(const v of videos){let name='';let previous=0;const cb=(now,m)=>{callbacks++;v.dataset.lastFrameAt=String(now);v.requestVideoFrameCallback(cb);};v.requestVideoFrameCallback(cb);}
-const r=()=>{raf++;requestAnimationFrame(r);};requestAnimationFrame(r);
-new PerformanceObserver(list=>{for(const x of list.getEntries())longMs+=x.duration;}).observe({entryTypes:['longtask']});
-setInterval(()=>{const now=performance.now(),ms=now-t;t=now;history.push({at:now,fps:callbacks*1000/ms,rafFps:raf*1000/ms,longTaskMs:longMs,videos:videos.map(v=>{const q=v.getVideoPlaybackQuality();return{src:v.currentSrc.split('/').pop(),time:v.currentTime,hidden:v.hidden,paused:v.paused,ready:v.readyState,total:q.totalVideoFrames,dropped:q.droppedVideoFrames,corrupt:q.corruptedVideoFrames,bufferEnd:v.buffered.length?v.buffered.end(v.buffered.length-1):0};}),heap:performance.memory?.usedJSHeapSize});if(history.length>60)history.shift();document.body.dataset.playbackProbe=JSON.stringify({userAgent:navigator.userAgent,samples:history});callbacks=raf=longMs=0;},1000);
